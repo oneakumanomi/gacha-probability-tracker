@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador Gacha C0–C6 / R1–R5</title>
+  <style>
+    :root {
+      --bg: #0f1115; --card: #181b22; --border: #2a2f3a;
+      --text: #e6e8ee; --muted: #9aa1b2; --accent: #4f8cff; --green: #2ecc71;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text);
+      max-width: 780px; margin: 24px auto; padding: 0 16px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 10px; padding: 18px; margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 4px; }
+    input, select, button {
+      width: 100%; padding: 9px 10px; border-radius: 6px;
+      border: 1px solid var(--border); background: #101318; color: var(--text);
+      box-sizing: border-box; font-size: 0.95rem;
+    }
+    button { cursor: pointer; background: #232834; font-weight: 600; }
+    button:hover { border-color: var(--accent); }
+    .btn-accent { background: var(--accent); color: #fff; border: none; }
+    .row-btns { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .row-btns button { width: auto; flex: 1; }
+    .highlight-box {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #121722; border: 1px solid var(--accent);
+      padding: 14px 18px; border-radius: 8px; margin-bottom: 14px;
+    }
+    .big-prob { font-size: 2rem; font-weight: 700; color: var(--green); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { padding: 9px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    tr.target-row { background: rgba(79, 140, 255, 0.14); font-weight: 700; }
+    .bar-bg { background: #252a34; height: 8px; border-radius: 4px; overflow: hidden; width: 140px; }
+    .bar-fill { background: var(--accent); height: 100%; }
+    tr.target-row .bar-fill { background: var(--green); }
+  </style>
+</head>
+<body>
+  <h2>Simulador de Tiradas y Constelaciones / Refinamientos</h2>
+
+  <div class="card">
+    <div class="grid">
+      <div>
+        <label>Juego y Banner</label>
+        <select id="presetSelect"></select>
+      </div>
+      <div>
+        <label>Estado Actual (Lo que ya tienes)</label>
+        <select id="currentRankSelect"></select>
+      </div>
+      <div>
+        <label>Meta Deseada (Objetivo)</label>
+        <select id="targetRankSelect"></select>
+      </div>
+    </div>
+
+    <div class="grid" style="margin-top: 12px;">
+      <div>
+        <label id="currencyLabel">Divisa Guardada</label>
+        <input type="number" id="currencyInput" min="0" value="16000" />
+      </div>
+      <div>
+        <label>Tickets / Tiradas Directas</label>
+        <input type="number" id="ticketsInput" min="0" value="15" />
+      </div>
+      <div>
+        <label id="pityLabel">Pity Actual (0 - 80)</label>
+        <input type="number" id="pityInput" min="0" value="20" />
+      </div>
+      <div>
+        <label>Estado del Asegurado</label>
+        <select id="guaranteedSelect">
+          <option value="false">No asegurado (50/50 o 75/25)</option>
+          <option value="true">Asegurado (100% siguiente)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row-btns">
+      <button type="button" id="add1Btn">+1 Tirada al Pity</button>
+      <button type="button" id="add10Btn">+10 Tiradas al Pity</button>
+      <button type="button" id="wonPromoBtn">Salió Promocional (Pity 0 +1 Rango)</button>
+      <button type="button" id="lost5050Btn">Perdí 50/50 (Pity 0 + Asegurado)</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="highlight-box">
+      <div>
+        <div style="color: var(--muted); font-size: 0.85rem;">Probabilidad de alcanzar tu meta</div>
+        <div id="summaryText" style="font-size: 1.05rem; font-weight: 600; margin-top: 2px;">—</div>
+      </div>
+      <div class="big-prob" id="targetProbDisplay">0.0%</div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Rango</th>
+          <th>Copias Faltantes</th>
+          <th>Probabilidad Acumulada</th>
+          <th>Visual</th>
+        </tr>
+      </thead>
+      <tbody id="milestonesBody"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <div class="row-btns" style="margin-top: 0;">
+      <button type="button" class="btn-accent" id="exportBtn">Exportar Respaldo (.json)</button>
+      <button type="button" id="importBtn">Importar Respaldo (.json)</button>
+      <input type="file" id="importFile" accept=".json" style="display:none;" />
+    </div>
+  </div>
+
+  <script type="module">
+    import { GAME_PRESETS } from "./js/games.js";
+    import { calculateMilestoneProbabilities } from "./js/engine.js";
+
+    const STORAGE_KEY = "gacha_tracker_v2";
+    let savedState = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    let activePresetKey = savedState.activePresetKey || "wuwa_char";
+
+    const els = {
+      preset: document.getElementById("presetSelect"),
+      currentRank: document.getElementById("currentRankSelect"),
+      targetRank: document.getElementById("targetRankSelect"),
+      currency: document.getElementById("currencyInput"),
+      currencyLabel: document.getElementById("currencyLabel"),
+      tickets: document.getElementById("ticketsInput"),
+      pity: document.getElementById("pityInput"),
+      pityLabel: document.getElementById("pityLabel"),
+      guaranteed: document.getElementById("guaranteedSelect"),
+      summaryText: document.getElementById("summaryText"),
+      targetProb: document.getElementById("targetProbDisplay"),
+      tbody: document.getElementById("milestonesBody")
+    };
+
+    // Inicializar selector de juegos
+    Object.entries(GAME_PRESETS).forEach(([key, cfg]) => {
+      const opt = document.createElement("option");
+      opt.value = key;
+      opt.textContent = cfg.name;
+      els.preset.appendChild(opt);
+    });
+    els.preset.value = activePresetKey;
+
+    function populateRankSelectors(cfg, savedEntry) {
+      els.currentRank.innerHTML = "";
+      const noneOpt = document.createElement("option");
+      noneOpt.value = cfg.minOwned;
+      noneOpt.textContent = cfg.type === "char" ? "Aún no lo tengo" : "Aún no la tengo";
+      els.currentRank.appendChild(noneOpt);
+
+      for (let r = cfg.minOwned + 1; r < cfg.maxRank; r++) {
+        const opt = document.createElement("option");
+        opt.value = r;
+        opt.textContent = `Ya tengo ${cfg.rankLabels[r]}`;
+        els.currentRank.appendChild(opt);
+      }
+
+      els.currentRank.value = savedEntry?.currentRank ?? cfg.minOwned;
+      updateTargetOptions(cfg, savedEntry?.targetRank);
+    }
+
+    function updateTargetOptions(cfg, preferredTarget) {
+      const current = parseInt(els.currentRank.value, 10);
+      els.targetRank.innerHTML = "";
+      for (let r = current + 1; r <= cfg.maxRank; r++) {
+        const opt = document.createElement("option");
+        opt.value = r;
+        opt.textContent = `Llegar a ${cfg.rankLabels[r]}`;
+        els.targetRank.appendChild(opt);
+      }
+      if (preferredTarget && preferredTarget > current && preferredTarget <= cfg.maxRank) {
+        els.targetRank.value = preferredTarget;
+      }
+    }
+
+    function loadPreset(key) {
+      activePresetKey = key;
+      const cfg = GAME_PRESETS[key];
+      const entry = savedState[key] || {};
+
+      els.currencyLabel.textContent = `${cfg.currencyName} Guardadas`;
+      els.pityLabel.textContent = `Pity Actual (0 - ${cfg.hardPity})`;
+      els.pity.max = cfg.hardPity;
+
+      els.currency.value = entry.currency ?? 16000;
+      els.tickets.value = entry.tickets ?? 10;
+      els.pity.value = entry.pity ?? 0;
+      els.guaranteed.value = String(entry.guaranteed ?? false);
+
+      populateRankSelectors(cfg, entry);
+      recalculate();
+    }
+
+    function recalculate() {
+      const cfg = GAME_PRESETS[activePresetKey];
+      const currency = Math.max(0, parseInt(els.currency.value || "0", 10));
+      const tickets = Math.max(0, parseInt(els.tickets.value || "0", 10));
+      const startPity = Math.max(0, parseInt(els.pity.value || "0", 10));
+      const isGuaranteed = els.guaranteed.value === "true";
+      const currentRank = parseInt(els.currentRank.value, 10);
+      const targetRank = parseInt(els.targetRank.value, 10);
+
+      savedState.activePresetKey = activePresetKey;
+      savedState[activePresetKey] = { currency, tickets, pity: startPity, guaranteed: isGuaranteed, currentRank, targetRank };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+
+      const totalPulls = Math.floor(currency / cfg.costPerPull) + tickets;
+      const result = calculateMilestoneProbabilities({
+        totalPulls, startPity, isGuaranteed, currentRank, targetRank, gameConfig: cfg
+      });
+
+      const pct = (result.targetProbability * 100).toFixed(2);
+      els.targetProb.textContent = `${pct}%`;
+      els.summaryText.textContent = `${totalPulls} tiradas disponibles → Meta: ${cfg.rankLabels[targetRank]}`;
+
+      els.tbody.innerHTML = result.milestones.map((m) => {
+        const mPct = (m.probability * 100).toFixed(2);
+        return `
+          <tr class="${m.isTarget ? "target-row" : ""}">
+            <td>${m.label} ${m.isTarget ? "★" : ""}</td>
+            <td>+${m.copiesNeeded} ${m.copiesNeeded === 1 ? "copia" : "copias"}</td>
+            <td>${mPct}%</td>
+            <td><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100, m.probability * 100)}%"></div></div></td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    // Eventos de actualización
+    els.preset.addEventListener("change", () => loadPreset(els.preset.value));
+    els.currentRank.addEventListener("change", () => {
+      updateTargetOptions(GAME_PRESETS[activePresetKey], parseInt(els.targetRank.value, 10));
+      recalculate();
+    });
+    [els.targetRank, els.currency, els.tickets, els.pity, els.guaranteed].forEach((el) =>
+      el.addEventListener("input", recalculate)
+    );
+
+    // Botones rápidos durante sesiones de tiradas
+    document.getElementById("add1Btn").addEventListener("click", () => {
+      els.pity.value = parseInt(els.pity.value || "0", 10) + 1;
+      recalculate();
+    });
+    document.getElementById("add10Btn").addEventListener("click", () => {
+      els.pity.value = parseInt(els.pity.value || "0", 10) + 10;
+      recalculate();
+    });
+    document.getElementById("wonPromoBtn").addEventListener("click", () => {
+      const cfg = GAME_PRESETS[activePresetKey];
+      els.pity.value = 0;
+      els.guaranteed.value = "false";
+      const nextRank = Math.min(cfg.maxRank - 1, parseInt(els.currentRank.value, 10) + 1);
+      els.currentRank.value = nextRank;
+      updateTargetOptions(cfg, parseInt(els.targetRank.value, 10));
+      recalculate();
+    });
+    document.getElementById("lost5050Btn").addEventListener("click", () => {
+      els.pity.value = 0;
+      els.guaranteed.value = "true";
+      recalculate();
+    });
+
+    // Exportar / Importar JSON
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(savedState, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `gacha-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+    });
+
+    document.getElementById("importBtn").addEventListener("click", () => document.getElementById("importFile").click());
+    document.getElementById("importFile").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        savedState = JSON.parse(ev.target.result);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(savedState));
+        loadPreset(savedState.activePresetKey || "wuwa_char");
+      };
+      reader.readAsText(file);
+    });
+
+    loadPreset(activePresetKey);
+  </script>
+</body>
+</html>
