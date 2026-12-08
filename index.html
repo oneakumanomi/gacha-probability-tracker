@@ -123,13 +123,217 @@
     </div>
   </div>
 
-  <script type="module">
-    import { GAME_PRESETS } from "./js/games.js";
-    import { calculateMilestoneProbabilities } from "./js/engine.js";
+  <script>
+    const GAME_PRESETS = {
+      wuwa_char: {
+        name: "Wuthering Waves — Personaje",
+        type: "char",
+        currencyName: "Astritas",
+        costPerPull: 160,
+        hardPity: 80,
+        baseRate: 0.008,
+        softPityStart: 66,
+        softPityIncrement: 0.066,
+        winRate: 0.5,
+        minOwned: -1,
+        maxRank: 6,
+        rankLabels: ["S0 (Base)", "S1", "S2", "S3", "S4", "S5", "S6 (Max)"]
+      },
+      wuwa_weap: {
+        name: "Wuthering Waves — Arma",
+        type: "weapon",
+        currencyName: "Astritas",
+        costPerPull: 160,
+        hardPity: 80,
+        baseRate: 0.008,
+        softPityStart: 66,
+        softPityIncrement: 0.066,
+        winRate: 1.0,
+        minOwned: 0,
+        maxRank: 5,
+        rankLabels: ["", "R1 (Base)", "R2", "R3", "R4", "R5 (Max)"]
+      },
+      zzz_char: {
+        name: "Zenless Zone Zero — Agente",
+        type: "char",
+        currencyName: "Policromos",
+        costPerPull: 160,
+        hardPity: 90,
+        baseRate: 0.006,
+        softPityStart: 74,
+        softPityIncrement: 0.06,
+        winRate: 0.5,
+        minOwned: -1,
+        maxRank: 6,
+        rankLabels: ["M0 (Base)", "M1", "M2", "M3", "M4", "M5", "M6 (Max)"]
+      },
+      zzz_weap: {
+        name: "Zenless Zone Zero — Amplificador (Arma)",
+        type: "weapon",
+        currencyName: "Policromos",
+        costPerPull: 160,
+        hardPity: 80,
+        baseRate: 0.01,
+        softPityStart: 65,
+        softPityIncrement: 0.06,
+        winRate: 0.75,
+        minOwned: 0,
+        maxRank: 5,
+        rankLabels: ["", "W1 (Base)", "W2", "W3", "W4", "W5 (Max)"]
+      },
+      hsr_char: {
+        name: "Honkai: Star Rail — Personaje",
+        type: "char",
+        currencyName: "Jades Estelares",
+        costPerPull: 160,
+        hardPity: 90,
+        baseRate: 0.006,
+        softPityStart: 74,
+        softPityIncrement: 0.06,
+        winRate: 0.5,
+        minOwned: -1,
+        maxRank: 6,
+        rankLabels: ["E0 (Base)", "E1", "E2", "E3", "E4", "E5", "E6 (Max)"]
+      },
+      hsr_weap: {
+        name: "Honkai: Star Rail — Cono de Luz (Arma)",
+        type: "weapon",
+        currencyName: "Jades Estelares",
+        costPerPull: 160,
+        hardPity: 80,
+        baseRate: 0.008,
+        softPityStart: 66,
+        softPityIncrement: 0.06,
+        winRate: 0.75,
+        minOwned: 0,
+        maxRank: 5,
+        rankLabels: ["", "S1 (Base)", "S2", "S3", "S4", "S5 (Max)"]
+      },
+      genshin_char: {
+        name: "Genshin Impact — Personaje",
+        type: "char",
+        currencyName: "Protogemas",
+        costPerPull: 160,
+        hardPity: 90,
+        baseRate: 0.006,
+        softPityStart: 74,
+        softPityIncrement: 0.06,
+        winRate: 0.5,
+        minOwned: -1,
+        maxRank: 6,
+        rankLabels: ["C0 (Base)", "C1", "C2", "C3", "C4", "C5", "C6 (Max)"]
+      },
+      genshin_weap: {
+        name: "Genshin Impact — Arma (1 Punto Destino)",
+        type: "weapon",
+        currencyName: "Protogemas",
+        costPerPull: 160,
+        hardPity: 80,
+        baseRate: 0.007,
+        softPityStart: 63,
+        softPityIncrement: 0.07,
+        winRate: 0.375,
+        minOwned: 0,
+        maxRank: 5,
+        rankLabels: ["", "R1 (Base)", "R2", "R3", "R4", "R5 (Max)"]
+      },
+      endfield_char: {
+        name: "Arknights: Endfield — Operador",
+        type: "char",
+        currencyName: "Oroberilio",
+        costPerPull: 500,
+        hardPity: 80,
+        baseRate: 0.008,
+        softPityStart: 65,
+        softPityIncrement: 0.05,
+        winRate: 0.5,
+        minOwned: -1,
+        maxRank: 6,
+        rankLabels: ["P0 (Base)", "P1", "P2", "P3", "P4", "P5", "P6 (Max)"]
+      }
+    };
+
+    function calculateMilestoneProbabilities({ totalPulls, startPity, isGuaranteed, currentRank, targetRank, gameConfig }) {
+      const { hardPity, baseRate, softPityStart, softPityIncrement, winRate, maxRank, rankLabels } = gameConfig;
+      const maxCopiesNeeded = Math.max(0, maxRank - currentRank);
+      const targetCopiesNeeded = Math.max(0, targetRank - currentRank);
+
+      if (maxCopiesNeeded === 0) return { targetProbability: 1, milestones: [] };
+
+      const getPullRate = (pity) => {
+        if (pity >= hardPity) return 1.0;
+        if (pity < softPityStart) return baseRate;
+        return Math.min(1.0, baseRate + (pity - softPityStart + 1) * softPityIncrement);
+      };
+
+      let dp = Array.from({ length: maxCopiesNeeded + 1 }, () =>
+        Array.from({ length: 2 }, () => new Float64Array(hardPity))
+      );
+      dp[0][isGuaranteed ? 1 : 0][Math.min(startPity, hardPity - 1)] = 1.0;
+
+      for (let pull = 0; pull < totalPulls; pull++) {
+        const nextDp = Array.from({ length: maxCopiesNeeded + 1 }, () =>
+          Array.from({ length: 2 }, () => new Float64Array(hardPity))
+        );
+        for (let c = 0; c <= maxCopiesNeeded; c++) {
+          for (let g = 0; g <= 1; g++) {
+            for (let p = 0; p < hardPity; p++) {
+              const prob = dp[c][g][p];
+              if (prob === 0) continue;
+              const currentPity = p + 1;
+              const rate5Star = getPullRate(currentPity);
+
+              if (rate5Star < 1.0 && currentPity < hardPity) {
+                nextDp[c][g][currentPity] += prob * (1 - rate5Star);
+              }
+              const effectiveWinRate = g === 1 ? 1.0 : winRate;
+              const nextCopies = Math.min(maxCopiesNeeded, c + 1);
+              nextDp[nextCopies][0][0] += prob * rate5Star * effectiveWinRate;
+
+              if (g === 0 && winRate < 1.0) {
+                nextDp[c][1][0] += prob * rate5Star * (1 - winRate);
+              }
+            }
+          }
+        }
+        dp = nextDp;
+      }
+
+      const exactCopies = new Float64Array(maxCopiesNeeded + 1);
+      for (let c = 0; c <= maxCopiesNeeded; c++) {
+        for (let g = 0; g <= 1; g++) {
+          for (let p = 0; p < hardPity; p++) {
+            exactCopies[c] += dp[c][g][p];
+          }
+        }
+      }
+
+      const milestones = [];
+      let cumulative = 0;
+      for (let copies = maxCopiesNeeded; copies >= 1; copies--) {
+        cumulative += exactCopies[copies];
+        const reachedRank = currentRank + copies;
+        milestones.unshift({
+          rank: reachedRank,
+          label: rankLabels[reachedRank],
+          copiesNeeded: copies,
+          probability: cumulative,
+          isTarget: reachedRank === targetRank
+        });
+      }
+
+      const targetEntry = milestones.find((m) => m.rank === targetRank);
+      return {
+        targetProbability: targetCopiesNeeded === 0 ? 1 : (targetEntry ? targetEntry.probability : 0),
+        milestones
+      };
+    }
 
     const STORAGE_KEY = "gacha_tracker_v2";
     let savedState = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    let activePresetKey = savedState.activePresetKey || "wuwa_char";
+    let activePresetKey = savedState.activePresetKey && GAME_PRESETS[savedState.activePresetKey]
+      ? savedState.activePresetKey
+      : "wuwa_char";
 
     const els = {
       preset: document.getElementById("presetSelect"),
@@ -146,7 +350,6 @@
       tbody: document.getElementById("milestonesBody")
     };
 
-    // Inicializar selector de juegos
     Object.entries(GAME_PRESETS).forEach(([key, cfg]) => {
       const opt = document.createElement("option");
       opt.value = key;
@@ -240,7 +443,6 @@
       }).join("");
     }
 
-    // Eventos de actualización
     els.preset.addEventListener("change", () => loadPreset(els.preset.value));
     els.currentRank.addEventListener("change", () => {
       updateTargetOptions(GAME_PRESETS[activePresetKey], parseInt(els.targetRank.value, 10));
@@ -250,7 +452,6 @@
       el.addEventListener("input", recalculate)
     );
 
-    // Botones rápidos durante sesiones de tiradas
     document.getElementById("add1Btn").addEventListener("click", () => {
       els.pity.value = parseInt(els.pity.value || "0", 10) + 1;
       recalculate();
@@ -274,7 +475,6 @@
       recalculate();
     });
 
-    // Exportar / Importar JSON
     document.getElementById("exportBtn").addEventListener("click", () => {
       const blob = new Blob([JSON.stringify(savedState, null, 2)], { type: "application/json" });
       const a = document.createElement("a");
